@@ -1,0 +1,22 @@
+{
+  "manifest_version": 3,
+  "name": "ChatFind — Universal Ctrl+F for AI Chats",
+  "version": "1.0.0",
+  "description": "Non-destructive Ctrl+F search with regex, whole word, smart chat scope, expandable context list, live streaming sync, and minimap markers.",
+  "content_scripts": [
+    {
+      "matches": [
+        "https://chatgpt.com/*",
+        "https://chat.openai.com/*",
+        "https://claude.ai/*",
+        "https://chat.deepseek.com/*",
+        "https://gemini.google.com/*",
+        "https://aistudio.google.com/*",
+        "http://127.0.0.1/*",
+        "http://localhost/*"
+      ],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

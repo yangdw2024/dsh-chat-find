@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="300" viewBox="0 0 640 300" fill="none">
+  <!-- Frame surface (readable on both light and dark themes) -->
+  <rect x="24" y="20" width="592" height="260" rx="14" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+
+  <!-- Left chat message blocks -->
+  <rect x="48" y="46" width="230" height="10" rx="5" fill="#94a3b8"/>
+  <rect x="48" y="68" width="104" height="10" rx="5" fill="#cbd5e1"/>
+  <rect x="158" y="66" width="62" height="14" rx="4" fill="#fde047"/>
+  <rect x="226" y="68" width="90" height="10" rx="5" fill="#cbd5e1"/>
+
+  <rect x="48" y="102" width="276" height="10" rx="5" fill="#cbd5e1"/>
+  <rect x="48" y="124" width="68" height="10" rx="5" fill="#cbd5e1"/>
+  <rect x="122" y="122" width="76" height="14" rx="4" fill="#fb923c"/>
+  <rect x="204" y="124" width="112" height="10" rx="5" fill="#cbd5e1"/>
+
+  <rect x="48" y="160" width="250" height="10" rx="5" fill="#cbd5e1"/>
+  <rect x="48" y="182" width="136" height="10" rx="5" fill="#cbd5e1"/>
+  <rect x="190" y="180" width="66" height="14" rx="4" fill="#fde047"/>
+
+  <rect x="48" y="218" width="210" height="10" rx="5" fill="#cbd5e1"/>
+  <rect x="48" y="240" width="164" height="10" rx="5" fill="#e2e8f0"/>
+
+  <!-- Floating search panel at top-right -->
+  <rect x="336" y="38" width="256" height="194" rx="11" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+
+  <!-- Search bar row -->
+  <rect x="348" y="50" width="128" height="24" rx="6" fill="#f1f5f9" stroke="#3b82f6" stroke-width="1.2"/>
+  <circle cx="360" cy="62" r="4" stroke="#64748b" stroke-width="1.5"/>
+  <path d="M363 65L366 68" stroke="#64748b" stroke-width="1.5" stroke-linecap="round"/>
+  <rect x="372" y="58" width="62" height="8" rx="4" fill="#334155"/>
+
+  <!-- Mode toggle pills -->
+  <rect x="482" y="52" width="20" height="20" rx="5" fill="#dbeafe"/>
+  <rect x="506" y="52" width="20" height="20" rx="5" fill="#f1f5f9"/>
+  <rect x="530" y="52" width="20" height="20" rx="5" fill="#f1f5f9"/>
+  <rect x="554" y="52" width="26" height="20" rx="5" fill="#f1f5f9"/>
+
+  <!-- Divider -->
+  <line x1="337" y1="84" x2="591" y2="84" stroke="#e2e8f0" stroke-width="1"/>
+
+  <!-- Expanded context hit list rows -->
+  <rect x="346" y="94" width="236" height="26" rx="6" fill="#f8fafc"/>
+  <rect x="356" y="103" width="46" height="8" rx="4" fill="#cbd5e1"/>
+  <rect x="408" y="102" width="48" height="10" rx="3" fill="#fde047"/>
+  <rect x="462" y="103" width="84" height="8" rx="4" fill="#cbd5e1"/>
+
+  <rect x="346" y="126" width="236" height="26" rx="6" fill="#eff6ff" stroke="#93c5fd" stroke-width="1"/>
+  <rect x="356" y="135" width="38" height="8" rx="4" fill="#94a3b8"/>
+  <rect x="400" y="134" width="56" height="10" rx="3" fill="#fb923c"/>
+  <rect x="462" y="135" width="96" height="8" rx="4" fill="#94a3b8"/>
+
+  <rect x="346" y="158" width="236" height="26" rx="6" fill="#f8fafc"/>
+  <rect x="356" y="167" width="60" height="8" rx="4" fill="#cbd5e1"/>
+  <rect x="422" y="166" width="48" height="10" rx="3" fill="#fde047"/>
+  <rect x="476" y="167" width="70" height="8" rx="4" fill="#cbd5e1"/>
+
+  <rect x="346" y="190" width="236" height="26" rx="6" fill="#f8fafc"/>
+  <rect x="356" y="199" width="52" height="8" rx="4" fill="#cbd5e1"/>
+  <rect x="414" y="198" width="42" height="10" rx="3" fill="#fde047"/>
+  <rect x="462" y="199" width="86" height="8" rx="4" fill="#cbd5e1"/>
+
+  <!-- Right-edge minimap scrollbar markers -->
+  <rect x="602" y="40" width="8" height="220" rx="4" fill="#e2e8f0"/>
+  <rect x="602" y="70" width="8" height="4" rx="2" fill="#f59e0b"/>
+  <rect x="601" y="126" width="10" height="5" rx="2.5" fill="#ea580c"/>
+  <rect x="602" y="184" width="8" height="4" rx="2" fill="#f59e0b"/>
+  <rect x="602" y="230" width="8" height="4" rx="2" fill="#f59e0b"/>
+</svg>
