@@ -632,34 +632,47 @@ function computeMinimapMarkers(matches, activeIndex, scrollContainer, maxMarkers
 }
 
   // --- core/overlay-ui.js ---
-// Shadow DOM floating search bar, expandable context hit list, and right-edge minimap markers.
+// Shadow DOM floating Spotlight-style search bar, expandable context hit list,
+// recent-query chips, drag-to-reposition handle, and right-edge minimap markers.
+
+const HISTORY_KEY = 'chat-find:recent-queries:v1';
 
 const LOCALES = {
   zh: {
-    placeholder: '在当前会话中查找…',
-    placeholderPage: '在当前页面中查找…',
+    placeholder: '在当前会话中查找关键词…',
+    placeholderPage: '在整个页面中查找关键词…',
     caseSensitive: '区分大小写 (Alt+C)',
     wholeWord: '全词匹配 (Alt+W)',
     regex: '正则表达式 (Alt+R)',
-    scopeChat: '会话',
-    scopePage: '全页',
+    caseLabel: '区分大小写',
+    wordLabel: '全词',
+    regexLabel: '正则',
+    scopeChat: '仅会话',
+    scopePage: '全页面',
     scopeChatTitle: '当前仅搜索会话区，点击切换为全页搜索',
     scopePageTitle: '当前搜索整个页面，点击切换为仅搜会话区',
     prev: '上一个 (Shift+Enter)',
     next: '下一个 (Enter)',
     close: '关闭 (Esc)',
-    listToggle: '展开/收起命中列表',
-    noResults: '无结果',
+    clear: '清空输入',
+    dragHint: '按住拖动位置，双击恢复居中',
+    listToggle: '展开/收起命中上下文列表',
+    noResults: '无匹配',
     emptyList: '没有找到匹配内容',
     regexError: '正则表达式无效',
     truncatedHint: '结果较多，仅展示前 {n} 条',
+    recentLabel: '最近:',
+    hintNav: 'Enter 下一个 · Shift+Enter 上一个 · Esc 关闭',
   },
   en: {
-    placeholder: 'Find in conversation…',
-    placeholderPage: 'Find in page…',
+    placeholder: 'Find in current conversation…',
+    placeholderPage: 'Find across full page…',
     caseSensitive: 'Match case (Alt+C)',
     wholeWord: 'Whole word (Alt+W)',
     regex: 'Regular expression (Alt+R)',
+    caseLabel: 'Case',
+    wordLabel: 'Word',
+    regexLabel: 'Regex',
     scopeChat: 'Chat',
     scopePage: 'Page',
     scopeChatTitle: 'Searching conversation only. Click to search full page.',
@@ -667,11 +680,15 @@ const LOCALES = {
     prev: 'Previous match (Shift+Enter)',
     next: 'Next match (Enter)',
     close: 'Close (Esc)',
-    listToggle: 'Toggle match list',
-    noResults: 'No results',
+    clear: 'Clear query',
+    dragHint: 'Drag to move, double-click to re-center',
+    listToggle: 'Toggle match context list',
+    noResults: 'No match',
     emptyList: 'No matches found',
     regexError: 'Invalid regular expression',
     truncatedHint: 'Showing first {n} matches',
+    recentLabel: 'Recent:',
+    hintNav: 'Enter next · Shift+Enter prev · Esc close',
   },
 };
 
@@ -680,34 +697,72 @@ function getMessages(lang) {
   return LOCALES.en;
 }
 
+function loadRecentQueries() {
+  try {
+    const raw = sessionStorage.getItem(HISTORY_KEY);
+    if (!raw) return [];
+    const arr = JSON.parse(raw);
+    return Array.isArray(arr) ? arr.filter((s) => typeof s === 'string' && s.trim()).slice(0, 5) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveRecentQuery(q) {
+  const clean = String(q ?? '').trim();
+  if (clean.length < 2) return loadRecentQueries();
+  const prev = loadRecentQueries().filter((item) => item !== clean);
+  const next = [clean, ...prev].slice(0, 5);
+  try {
+    sessionStorage.setItem(HISTORY_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore storage errors
+  }
+  return next;
+}
+
 const SHADOW_CSS = `
 :host {
   all: initial;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
-  --cf-bg: var(--dsw-alias-bg-elevated, var(--dsw-alias-bg-base, #ffffff));
-  --cf-bg-subtle: var(--dsw-alias-bg-subtle, rgba(0, 0, 0, 0.04));
-  --cf-bg-hover: var(--dsw-alias-bg-hover, rgba(0, 0, 0, 0.07));
-  --cf-text: var(--dsw-alias-text-primary, #1f2329);
-  --cf-text-muted: var(--dsw-alias-text-secondary, #646a73);
-  --cf-border: var(--dsw-alias-border-subtle, rgba(15, 23, 42, 0.14));
-  --cf-accent: var(--dsw-alias-brand-primary, #3b82f6);
-  --cf-accent-soft: rgba(59, 130, 246, 0.14);
+  --cf-bg: rgba(255, 255, 255, 0.88);
+  --cf-bg-solid: var(--dsw-alias-bg-elevated, #ffffff);
+  --cf-bg-subtle: rgba(15, 23, 42, 0.045);
+  --cf-bg-hover: rgba(15, 23, 42, 0.08);
+  --cf-text: var(--dsw-alias-label-primary, var(--dsw-alias-text-primary, #1f2329));
+  --cf-text-muted: var(--dsw-alias-label-secondary, var(--dsw-alias-text-secondary, #646a73));
+  --cf-border: var(--dsw-alias-border-l1, rgba(15, 23, 42, 0.14));
+  --cf-accent: var(--dsw-alias-brand-primary, #2563eb);
+  --cf-accent-soft: rgba(37, 99, 235, 0.13);
+  --cf-accent-ring: rgba(37, 99, 235, 0.22);
   --cf-danger: #dc2626;
   --cf-danger-bg: rgba(220, 38, 38, 0.1);
-  --cf-shadow: 0 8px 28px rgba(15, 23, 42, 0.16), 0 2px 6px rgba(15, 23, 42, 0.08);
-  --cf-marker: rgba(245, 158, 11, 0.72);
+  --cf-shadow: 0 18px 46px rgba(15, 23, 42, 0.18), 0 4px 12px rgba(15, 23, 42, 0.08), 0 0 0 1px rgba(255, 255, 255, 0.55) inset;
+  --cf-marker: rgba(245, 158, 11, 0.78);
   --cf-marker-active: #ea580c;
 }
 
+:host([data-dark="true"]) {
+  --cf-bg: rgba(28, 31, 38, 0.9);
+  --cf-bg-solid: var(--dsw-alias-bg-elevated, #1e2026);
+  --cf-bg-subtle: rgba(255, 255, 255, 0.065);
+  --cf-bg-hover: rgba(255, 255, 255, 0.12);
+  --cf-text: var(--dsw-alias-label-primary, #eef2f6);
+  --cf-text-muted: var(--dsw-alias-label-secondary, #9ca3af);
+  --cf-border: var(--dsw-alias-border-l1, rgba(255, 255, 255, 0.14));
+  --cf-shadow: 0 20px 52px rgba(0, 0, 0, 0.52), 0 4px 14px rgba(0, 0, 0, 0.34), 0 0 0 1px rgba(255, 255, 255, 0.06) inset;
+}
+
 @media (prefers-color-scheme: dark) {
-  :host {
-    --cf-bg: var(--dsw-alias-bg-elevated, var(--dsw-alias-bg-base, #1e2026));
-    --cf-bg-subtle: var(--dsw-alias-bg-subtle, rgba(255, 255, 255, 0.07));
-    --cf-bg-hover: var(--dsw-alias-bg-hover, rgba(255, 255, 255, 0.12));
-    --cf-text: var(--dsw-alias-text-primary, #e5e7eb);
-    --cf-text-muted: var(--dsw-alias-text-secondary, #9ca3af);
-    --cf-border: var(--dsw-alias-border-subtle, rgba(255, 255, 255, 0.14));
-    --cf-shadow: 0 10px 30px rgba(0, 0, 0, 0.45), 0 2px 8px rgba(0, 0, 0, 0.3);
+  :host(:not([data-dark="false"])) {
+    --cf-bg: rgba(28, 31, 38, 0.9);
+    --cf-bg-solid: var(--dsw-alias-bg-elevated, #1e2026);
+    --cf-bg-subtle: rgba(255, 255, 255, 0.065);
+    --cf-bg-hover: rgba(255, 255, 255, 0.12);
+    --cf-text: var(--dsw-alias-label-primary, #eef2f6);
+    --cf-text-muted: var(--dsw-alias-label-secondary, #9ca3af);
+    --cf-border: var(--dsw-alias-border-l1, rgba(255, 255, 255, 0.14));
+    --cf-shadow: 0 20px 52px rgba(0, 0, 0, 0.52), 0 4px 14px rgba(0, 0, 0, 0.34), 0 0 0 1px rgba(255, 255, 255, 0.06) inset;
   }
 }
 
@@ -715,64 +770,111 @@ const SHADOW_CSS = `
   box-sizing: border-box;
 }
 
+@keyframes cf-pop-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -8px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+
 .cf-panel {
   position: fixed;
-  top: 52px;
-  right: 22px;
+  top: 62px;
+  left: var(--cf-center-x, 50%);
+  transform: translateX(-50%);
   z-index: 2147483640;
-  width: min(468px, calc(100vw - 32px));
+  width: min(608px, calc(100vw - 40px));
   background: var(--cf-bg);
   color: var(--cf-text);
   border: 1px solid var(--cf-border);
-  border-radius: 12px;
+  border-radius: 16px;
   box-shadow: var(--cf-shadow);
   pointer-events: auto;
   display: none;
   flex-direction: column;
   overflow: hidden;
-  backdrop-filter: blur(12px);
+  backdrop-filter: blur(20px) saturate(160%);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
 }
 
 .cf-panel[data-open="true"] {
   display: flex;
+  animation: cf-pop-in 0.16s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.cf-panel[data-dragged="true"] {
+  transform: none;
+  animation: none;
 }
 
 .cf-bar {
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding: 6px 8px;
+  gap: 6px;
+  padding: 9px 10px 7px;
+}
+
+.cf-grip {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--cf-text-muted);
+  opacity: 0.55;
+  cursor: grab;
+  border-radius: 6px;
+  user-select: none;
+  transition: opacity 0.12s ease, background-color 0.12s ease;
+}
+
+.cf-grip:hover {
+  opacity: 1;
+  background: var(--cf-bg-hover);
+}
+
+.cf-grip:active {
+  cursor: grabbing;
 }
 
 .cf-input-wrap {
   position: relative;
   flex: 1 1 auto;
-  min-width: 110px;
+  min-width: 160px;
   display: flex;
   align-items: center;
   background: var(--cf-bg-subtle);
-  border: 1px solid transparent;
-  border-radius: 8px;
-  padding: 0 8px;
-  height: 30px;
-  transition: border-color 0.15s ease;
+  border: 1.5px solid transparent;
+  border-radius: 11px;
+  padding: 0 8px 0 10px;
+  height: 36px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
 }
 
 .cf-input-wrap:focus-within {
   border-color: var(--cf-accent);
+  box-shadow: 0 0 0 3px var(--cf-accent-ring);
+  background: var(--cf-bg-solid);
 }
 
 .cf-input-wrap[data-error="true"] {
   border-color: var(--cf-danger);
   background: var(--cf-danger-bg);
+  box-shadow: none;
 }
 
 .cf-icon-search {
-  width: 14px;
-  height: 14px;
+  width: 15px;
+  height: 15px;
   flex: 0 0 auto;
-  color: var(--cf-text-muted);
-  margin-right: 6px;
+  color: var(--cf-accent);
+  margin-right: 8px;
+  opacity: 0.88;
 }
 
 .cf-input {
@@ -781,7 +883,7 @@ const SHADOW_CSS = `
   outline: none;
   background: transparent;
   color: var(--cf-text);
-  font-size: 13px;
+  font-size: 13.5px;
   line-height: 1.4;
   font-family: inherit;
 }
@@ -790,15 +892,41 @@ const SHADOW_CSS = `
   color: var(--cf-text-muted);
 }
 
+.cf-clear-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--cf-text-muted);
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  flex: 0 0 auto;
+  margin-left: 4px;
+}
+
+.cf-clear-btn[data-visible="true"] {
+  display: inline-flex;
+}
+
+.cf-clear-btn:hover {
+  background: var(--cf-bg-hover);
+  color: var(--cf-text);
+}
+
 .cf-btn {
   appearance: none;
   border: 1px solid transparent;
   background: transparent;
   color: var(--cf-text-muted);
-  border-radius: 6px;
-  height: 26px;
-  min-width: 26px;
-  padding: 0 5px;
+  border-radius: 8px;
+  height: 30px;
+  min-width: 30px;
+  padding: 0 7px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -810,59 +938,152 @@ const SHADOW_CSS = `
   font-family: inherit;
 }
 
-.cf-btn:hover {
+.cf-btn:hover:not(:disabled) {
   background: var(--cf-bg-hover);
   color: var(--cf-text);
 }
 
 .cf-btn:disabled {
-  opacity: 0.4;
+  opacity: 0.36;
   cursor: default;
 }
 
 .cf-btn[data-active="true"] {
   background: var(--cf-accent-soft);
   color: var(--cf-accent);
-  border-color: rgba(59, 130, 246, 0.35);
-}
-
-.cf-btn-mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 11px;
-  letter-spacing: -0.02em;
-}
-
-.cf-btn-scope {
-  font-size: 11px;
-  padding: 0 6px;
-  border-color: var(--cf-border);
-  white-space: nowrap;
+  border-color: rgba(37, 99, 235, 0.32);
 }
 
 .cf-count-btn {
-  font-size: 11.5px;
-  padding: 0 6px;
+  font-size: 12px;
+  padding: 0 10px;
+  height: 30px;
+  border-radius: 999px;
+  background: var(--cf-bg-subtle);
+  border-color: var(--cf-border);
   color: var(--cf-text-muted);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-  gap: 2px;
+  gap: 3px;
 }
 
 .cf-count-btn[data-has-hits="true"] {
+  color: var(--cf-accent);
+  background: var(--cf-accent-soft);
+  border-color: rgba(37, 99, 235, 0.25);
+  font-weight: 600;
+}
+
+.cf-subbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 12px 8px;
+  flex-wrap: wrap;
+}
+
+.cf-options-group {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.cf-pill {
+  appearance: none;
+  border: 1px solid var(--cf-border);
+  background: transparent;
+  color: var(--cf-text-muted);
+  border-radius: 7px;
+  height: 23px;
+  padding: 0 7px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  user-select: none;
+  transition: background-color 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+  font-family: inherit;
+}
+
+.cf-pill:hover {
+  background: var(--cf-bg-hover);
   color: var(--cf-text);
+}
+
+.cf-pill[data-active="true"] {
+  background: var(--cf-accent-soft);
+  color: var(--cf-accent);
+  border-color: rgba(37, 99, 235, 0.36);
+}
+
+.cf-pill-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 10.5px;
+  opacity: 0.85;
+}
+
+.cf-hint {
+  font-size: 11px;
+  color: var(--cf-text-muted);
+  opacity: 0.82;
+  white-space: nowrap;
+}
+
+.cf-recent-row {
+  display: none;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px 8px;
+  flex-wrap: wrap;
+}
+
+.cf-recent-row[data-visible="true"] {
+  display: flex;
+}
+
+.cf-recent-label {
+  font-size: 11px;
+  color: var(--cf-text-muted);
+}
+
+.cf-recent-chip {
+  appearance: none;
+  border: 1px solid var(--cf-border);
+  background: var(--cf-bg-subtle);
+  color: var(--cf-text);
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-size: 11px;
+  cursor: pointer;
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: inherit;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.cf-recent-chip:hover {
+  background: var(--cf-accent-soft);
+  border-color: rgba(37, 99, 235, 0.35);
+  color: var(--cf-accent);
 }
 
 .cf-sep {
   width: 1px;
   height: 16px;
   background: var(--cf-border);
-  margin: 0 1px;
+  margin: 0 2px;
   flex: 0 0 auto;
 }
 
 .cf-error {
   display: none;
-  padding: 4px 10px 6px;
+  padding: 6px 12px;
   font-size: 11.5px;
   color: var(--cf-danger);
   border-top: 1px solid var(--cf-border);
@@ -877,7 +1098,7 @@ const SHADOW_CSS = `
   display: none;
   flex-direction: column;
   border-top: 1px solid var(--cf-border);
-  max-height: 280px;
+  max-height: 310px;
   overflow-y: auto;
 }
 
@@ -888,18 +1109,20 @@ const SHADOW_CSS = `
 .cf-list-item {
   display: flex;
   align-items: baseline;
-  gap: 8px;
-  padding: 6px 10px;
+  gap: 10px;
+  padding: 7px 12px;
   border: none;
+  border-left: 3px solid transparent;
   background: transparent;
   color: var(--cf-text);
   text-align: left;
   cursor: pointer;
-  font-size: 12px;
-  line-height: 1.45;
+  font-size: 12.5px;
+  line-height: 1.5;
   width: 100%;
   font-family: inherit;
   border-bottom: 1px solid rgba(128, 128, 128, 0.08);
+  transition: background-color 0.1s ease;
 }
 
 .cf-list-item:last-child {
@@ -912,6 +1135,7 @@ const SHADOW_CSS = `
 
 .cf-list-item[data-active="true"] {
   background: var(--cf-accent-soft);
+  border-left-color: var(--cf-accent);
 }
 
 .cf-item-num {
@@ -932,22 +1156,22 @@ const SHADOW_CSS = `
 }
 
 .cf-item-hit {
-  background: rgba(250, 204, 21, 0.42);
+  background: rgba(250, 204, 21, 0.45);
   color: var(--cf-text);
-  border-radius: 3px;
-  padding: 0 2px;
+  border-radius: 4px;
+  padding: 0 3px;
   font-weight: 600;
 }
 
 .cf-list-empty {
-  padding: 14px 12px;
+  padding: 16px 12px;
   text-align: center;
   font-size: 12px;
   color: var(--cf-text-muted);
 }
 
 .cf-list-note {
-  padding: 5px 10px;
+  padding: 6px 10px;
   font-size: 11px;
   color: var(--cf-text-muted);
   background: var(--cf-bg-subtle);
@@ -958,7 +1182,7 @@ const SHADOW_CSS = `
   position: fixed;
   top: 56px;
   bottom: 24px;
-  right: 2px;
+  right: 3px;
   width: 10px;
   z-index: 2147483639;
   pointer-events: none;
@@ -987,7 +1211,7 @@ const SHADOW_CSS = `
 }
 
 .cf-marker[data-active="true"] {
-  width: 9px;
+  width: 10px;
   height: 4px;
   background: var(--cf-marker-active);
   z-index: 2;
@@ -999,11 +1223,20 @@ function createOverlayUI(callbacks, initialLocale = 'zh') {
   let shadow = null;
   let lang = initialLocale;
   let expanded = false;
+  let recentQueries = loadRecentQueries();
+  let themeObserver = null;
+
+  // Drag state
+  let dragging = false;
+  let dragOffsetX = 0;
+  let dragOffsetY = 0;
 
   // DOM refs inside shadow root
   let panelEl = null;
+  let gripEl = null;
   let inputWrapEl = null;
   let inputEl = null;
+  let btnClear = null;
   let btnCase = null;
   let btnWord = null;
   let btnRegex = null;
@@ -1012,14 +1245,82 @@ function createOverlayUI(callbacks, initialLocale = 'zh') {
   let btnPrev = null;
   let btnNext = null;
   let btnClose = null;
+  let hintEl = null;
+  let recentRowEl = null;
   let errorEl = null;
   let listWrapEl = null;
   let minimapEl = null;
+
+  function syncThemeFromHost() {
+    if (!hostEl) return;
+    const isDark =
+      document.body?.hasAttribute('data-ds-dark-theme') ||
+      document.documentElement?.getAttribute('data-theme') === 'dark' ||
+      document.documentElement?.classList.contains('dark');
+    if (document.body?.hasAttribute('data-ds-dark-theme') || document.documentElement?.hasAttribute('data-theme')) {
+      hostEl.setAttribute('data-dark', isDark ? 'true' : 'false');
+    } else {
+      hostEl.removeAttribute('data-dark');
+    }
+  }
+
+  function onPointerMove(e) {
+    if (!dragging || !panelEl) return;
+    const w = panelEl.offsetWidth || 560;
+    const h = panelEl.offsetHeight || 80;
+    const maxLeft = Math.max(8, window.innerWidth - w - 8);
+    const maxTop = Math.max(8, window.innerHeight - h - 8);
+    const nextLeft = Math.min(maxLeft, Math.max(8, e.clientX - dragOffsetX));
+    const nextTop = Math.min(maxTop, Math.max(8, e.clientY - dragOffsetY));
+    panelEl.setAttribute('data-dragged', 'true');
+    panelEl.style.left = `${nextLeft}px`;
+    panelEl.style.top = `${nextTop}px`;
+  }
+
+  function onPointerUp() {
+    dragging = false;
+  }
+
+  function recenterPanel() {
+    if (!panelEl) return;
+    panelEl.removeAttribute('data-dragged');
+    panelEl.style.left = '';
+    panelEl.style.top = '';
+  }
+
+  function renderRecentChips(currentQuery) {
+    if (!recentRowEl) return;
+    const t = getMessages(lang);
+    const show = !currentQuery && recentQueries.length > 0;
+    recentRowEl.setAttribute('data-visible', String(show));
+    recentRowEl.textContent = '';
+    if (!show) return;
+
+    const lbl = document.createElement('span');
+    lbl.className = 'cf-recent-label';
+    lbl.textContent = t.recentLabel;
+    recentRowEl.appendChild(lbl);
+
+    for (const q of recentQueries) {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'cf-recent-chip';
+      chip.textContent = q;
+      chip.title = q;
+      chip.addEventListener('click', () => {
+        inputEl.value = q;
+        callbacks.onQueryChange(q);
+        focusInput(false);
+      });
+      recentRowEl.appendChild(chip);
+    }
+  }
 
   function buildDOM() {
     hostEl = document.createElement('div');
     hostEl.setAttribute('data-chat-find-host', 'true');
     hostEl.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:2147483639;';
+    syncThemeFromHost();
     shadow = hostEl.attachShadow({ mode: 'open' });
 
     const style = document.createElement('style');
@@ -1031,41 +1332,30 @@ function createOverlayUI(callbacks, initialLocale = 'zh') {
     panelEl.setAttribute('role', 'dialog');
     panelEl.setAttribute('aria-label', 'Find in conversation');
 
+    // Top row: drag grip + search input + clear + count + nav + close
     const bar = document.createElement('div');
     bar.className = 'cf-bar';
 
+    gripEl = document.createElement('div');
+    gripEl.className = 'cf-grip';
+    gripEl.innerHTML = `<svg width="12" height="16" viewBox="0 0 12 16" fill="currentColor"><circle cx="3.5" cy="3.5" r="1.2"/><circle cx="8.5" cy="3.5" r="1.2"/><circle cx="3.5" cy="8" r="1.2"/><circle cx="8.5" cy="8" r="1.2"/><circle cx="3.5" cy="12.5" r="1.2"/><circle cx="8.5" cy="12.5" r="1.2"/></svg>`;
+
     inputWrapEl = document.createElement('div');
     inputWrapEl.className = 'cf-input-wrap';
-    inputWrapEl.innerHTML = `<svg class="cf-icon-search" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>`;
+    inputWrapEl.innerHTML = `<svg class="cf-icon-search" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>`;
 
     inputEl = document.createElement('input');
     inputEl.className = 'cf-input';
     inputEl.type = 'text';
     inputEl.spellcheck = false;
     inputEl.autocomplete = 'off';
-    inputWrapEl.appendChild(inputEl);
 
-    btnCase = document.createElement('button');
-    btnCase.type = 'button';
-    btnCase.className = 'cf-btn cf-btn-mono';
-    btnCase.textContent = 'Aa';
+    btnClear = document.createElement('button');
+    btnClear.type = 'button';
+    btnClear.className = 'cf-clear-btn';
+    btnClear.innerHTML = `<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg>`;
 
-    btnWord = document.createElement('button');
-    btnWord.type = 'button';
-    btnWord.className = 'cf-btn cf-btn-mono';
-    btnWord.textContent = '\\b';
-
-    btnRegex = document.createElement('button');
-    btnRegex.type = 'button';
-    btnRegex.className = 'cf-btn cf-btn-mono';
-    btnRegex.textContent = '.*';
-
-    btnScope = document.createElement('button');
-    btnScope.type = 'button';
-    btnScope.className = 'cf-btn cf-btn-scope';
-
-    const sep1 = document.createElement('span');
-    sep1.className = 'cf-sep';
+    inputWrapEl.append(inputEl, btnClear);
 
     btnCount = document.createElement('button');
     btnCount.type = 'button';
@@ -1075,30 +1365,55 @@ function createOverlayUI(callbacks, initialLocale = 'zh') {
     btnPrev = document.createElement('button');
     btnPrev.type = 'button';
     btnPrev.className = 'cf-btn';
-    btnPrev.innerHTML = `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10l4-4 4 4"/></svg>`;
+    btnPrev.innerHTML = `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10l4-4 4 4"/></svg>`;
 
     btnNext = document.createElement('button');
     btnNext.type = 'button';
     btnNext.className = 'cf-btn';
-    btnNext.innerHTML = `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6l4 4 4-4"/></svg>`;
+    btnNext.innerHTML = `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6l4 4 4-4"/></svg>`;
+
+    const sep = document.createElement('span');
+    sep.className = 'cf-sep';
 
     btnClose = document.createElement('button');
     btnClose.type = 'button';
     btnClose.className = 'cf-btn';
-    btnClose.innerHTML = `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>`;
+    btnClose.innerHTML = `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>`;
 
-    bar.append(
-      inputWrapEl,
-      btnCase,
-      btnWord,
-      btnRegex,
-      btnScope,
-      sep1,
-      btnCount,
-      btnPrev,
-      btnNext,
-      btnClose
-    );
+    bar.append(gripEl, inputWrapEl, btnCount, btnPrev, btnNext, sep, btnClose);
+
+    // Second row: option pills + scope + keyboard hint
+    const subbar = document.createElement('div');
+    subbar.className = 'cf-subbar';
+
+    const optGroup = document.createElement('div');
+    optGroup.className = 'cf-options-group';
+
+    btnCase = document.createElement('button');
+    btnCase.type = 'button';
+    btnCase.className = 'cf-pill';
+
+    btnWord = document.createElement('button');
+    btnWord.type = 'button';
+    btnWord.className = 'cf-pill';
+
+    btnRegex = document.createElement('button');
+    btnRegex.type = 'button';
+    btnRegex.className = 'cf-pill';
+
+    btnScope = document.createElement('button');
+    btnScope.type = 'button';
+    btnScope.className = 'cf-pill';
+
+    optGroup.append(btnCase, btnWord, btnRegex, btnScope);
+
+    hintEl = document.createElement('span');
+    hintEl.className = 'cf-hint';
+
+    subbar.append(optGroup, hintEl);
+
+    recentRowEl = document.createElement('div');
+    recentRowEl.className = 'cf-recent-row';
 
     errorEl = document.createElement('div');
     errorEl.className = 'cf-error';
@@ -1106,14 +1421,33 @@ function createOverlayUI(callbacks, initialLocale = 'zh') {
     listWrapEl = document.createElement('div');
     listWrapEl.className = 'cf-list-wrap';
 
-    panelEl.append(bar, errorEl, listWrapEl);
+    panelEl.append(bar, subbar, recentRowEl, errorEl, listWrapEl);
 
     minimapEl = document.createElement('div');
     minimapEl.className = 'cf-minimap';
 
     shadow.append(panelEl, minimapEl);
 
-    // Wire events
+    // Drag events
+    gripEl.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      const rect = panelEl.getBoundingClientRect();
+      dragging = true;
+      dragOffsetX = e.clientX - rect.left;
+      dragOffsetY = e.clientY - rect.top;
+      e.preventDefault();
+    });
+    gripEl.addEventListener('dblclick', () => recenterPanel());
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+
+    // Observe host dark-theme changes
+    if (typeof MutationObserver !== 'undefined' && document.body) {
+      themeObserver = new MutationObserver(() => syncThemeFromHost());
+      themeObserver.observe(document.body, { attributes: true, attributeFilter: ['data-ds-dark-theme', 'class'] });
+    }
+
+    // Input & keyboard events
     inputEl.addEventListener('input', () => {
       callbacks.onQueryChange(inputEl.value);
     });
@@ -1121,6 +1455,7 @@ function createOverlayUI(callbacks, initialLocale = 'zh') {
       if (e.key === 'Enter') {
         e.preventDefault();
         e.stopPropagation();
+        if (inputEl.value.trim()) recentQueries = saveRecentQuery(inputEl.value);
         if (e.shiftKey) callbacks.onPrev();
         else callbacks.onNext();
       } else if (e.key === 'Escape') {
@@ -1135,6 +1470,11 @@ function createOverlayUI(callbacks, initialLocale = 'zh') {
       }
     });
 
+    btnClear.addEventListener('click', () => {
+      inputEl.value = '';
+      callbacks.onQueryChange('');
+      focusInput(false);
+    });
     btnCase.addEventListener('click', () => callbacks.onToggleOption('caseSensitive'));
     btnWord.addEventListener('click', () => callbacks.onToggleOption('wholeWord'));
     btnRegex.addEventListener('click', () => callbacks.onToggleOption('regex'));
@@ -1155,15 +1495,21 @@ function createOverlayUI(callbacks, initialLocale = 'zh') {
     if (!inputEl) return;
     const t = getMessages(lang);
     inputEl.placeholder = scopeMode === 'page' ? t.placeholderPage : t.placeholder;
+    gripEl.title = t.dragHint;
+    btnClear.title = t.clear;
     btnCase.title = t.caseSensitive;
+    btnCase.innerHTML = `<span class="cf-pill-code">Aa</span><span>${t.caseLabel}</span>`;
     btnWord.title = t.wholeWord;
+    btnWord.innerHTML = `<span class="cf-pill-code">\\b</span><span>${t.wordLabel}</span>`;
     btnRegex.title = t.regex;
+    btnRegex.innerHTML = `<span class="cf-pill-code">.*</span><span>${t.regexLabel}</span>`;
     btnScope.textContent = scopeMode === 'page' ? t.scopePage : t.scopeChat;
     btnScope.title = scopeMode === 'page' ? t.scopePageTitle : t.scopeChatTitle;
     btnCount.title = t.listToggle;
     btnPrev.title = t.prev;
     btnNext.title = t.next;
     btnClose.title = t.close;
+    hintEl.textContent = t.hintNav;
   }
 
   function mount(parentContainer) {
@@ -1175,8 +1521,29 @@ function createOverlayUI(callbacks, initialLocale = 'zh') {
     return hostEl;
   }
 
+  function syncCenterAnchor() {
+    if (!panelEl || panelEl.getAttribute('data-dragged') === 'true') return;
+    try {
+      const mainEl =
+        document.querySelector('main') ||
+        document.querySelector('[data-chat-container]') ||
+        document.querySelector('[class*="mainCol"]');
+      if (mainEl) {
+        const rect = mainEl.getBoundingClientRect();
+        if (rect.width >= 420 && rect.width < window.innerWidth - 60) {
+          const cx = Math.round(rect.left + rect.width / 2);
+          panelEl.style.setProperty('--cf-center-x', `${cx}px`);
+          return;
+        }
+      }
+    } catch {}
+    panelEl.style.removeProperty('--cf-center-x');
+  }
+
   function render(state) {
     if (!panelEl) return;
+    syncThemeFromHost();
+    if (state.open) syncCenterAnchor();
     const t = getMessages(lang);
     panelEl.setAttribute('data-open', String(state.open));
 
@@ -1184,11 +1551,15 @@ function createOverlayUI(callbacks, initialLocale = 'zh') {
       inputEl.value = state.query;
     }
 
+    btnClear.setAttribute('data-visible', String(Boolean(state.query)));
     btnCase.setAttribute('data-active', String(state.caseSensitive));
     btnWord.setAttribute('data-active', String(state.wholeWord));
     btnRegex.setAttribute('data-active', String(state.regex));
     btnScope.setAttribute('data-active', String(state.scope === 'page'));
     applyLocaleStrings(state.scope);
+
+    // Recent queries strip when open and query is empty
+    renderRecentChips(state.query);
 
     // Error state
     const hasError = Boolean(state.error);
@@ -1255,7 +1626,10 @@ function createOverlayUI(callbacks, initialLocale = 'zh') {
       if (m.after) snippet.appendChild(document.createTextNode(m.after));
 
       item.append(num, snippet);
-      item.addEventListener('click', () => callbacks.onJumpTo(i));
+      item.addEventListener('click', () => {
+        if (state.query) recentQueries = saveRecentQuery(state.query);
+        callbacks.onJumpTo(i);
+      });
       frag.appendChild(item);
     }
 
@@ -1268,7 +1642,6 @@ function createOverlayUI(callbacks, initialLocale = 'zh') {
 
     listWrapEl.appendChild(frag);
 
-    // Keep active item visible inside dropdown
     const activeItem = listWrapEl.querySelector('.cf-list-item[data-active="true"]');
     if (activeItem && typeof activeItem.scrollIntoView === 'function') {
       activeItem.scrollIntoView({ block: 'nearest' });
@@ -1316,6 +1689,12 @@ function createOverlayUI(callbacks, initialLocale = 'zh') {
   }
 
   function dispose() {
+    window.removeEventListener('pointermove', onPointerMove);
+    window.removeEventListener('pointerup', onPointerUp);
+    if (themeObserver) {
+      themeObserver.disconnect();
+      themeObserver = null;
+    }
     if (hostEl && hostEl.parentNode) {
       hostEl.parentNode.removeChild(hostEl);
     }
@@ -1669,8 +2048,8 @@ function createChatFindController(options = {}) {
                 'desktop:macos': { code: 'KeyF', modifiers: ['primary'] },
                 'desktop:windows': { code: 'KeyF', modifiers: ['primary'] },
                 'desktop:linux': { code: 'KeyF', modifiers: ['primary'] },
-                'web:macos': { code: 'KeyF', modifiers: ['primary', 'shift'] },
-                'web:windows': { code: 'KeyF', modifiers: ['primary', 'shift'] },
+                'web:macos': { code: 'KeyF', modifiers: ['primary', 'alt'] },
+                'web:windows': { code: 'KeyF', modifiers: ['primary', 'alt'] },
               },
               regions: ['page', 'editable'],
               modals: [],
