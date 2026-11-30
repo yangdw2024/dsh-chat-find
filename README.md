@@ -1,13 +1,14 @@
-# dsh-chat-find
+# dsh-omni-find
 
-Non-destructive `Ctrl+F` (`Cmd+F` on macOS) in-conversation keyword search for **DeepSeek Harness (DSH)**, plus a zero-dependency cross-platform userscript and Chrome/Edge MV3 browser extension for Codex Web, Antigravity, ChatGPT, Claude, DeepSeek Web, and more.
+Omni-platform, non-destructive `Ctrl+F` (`Cmd+F` on macOS) Spotlight search for **DeepSeek Harness (DSH)** — plus a zero-dependency cross-platform userscript and Chrome/Edge MV3 browser extension for Codex Web, Antigravity, ChatGPT, Claude, DeepSeek Web, and more.
 
-专为 **DeepSeek Harness (DSH)** 打造的无损会话内 `Ctrl+F` 检索插件，同时内置零依赖跨平台油猴脚本与 Chrome / Edge MV3 浏览器扩展，一套核心引擎通吃多个 AI 对话端。
+专为 **DeepSeek Harness (DSH)** 打造的全能无损会话内 `Ctrl+F` 检索插件，同时内置零依赖跨平台油猴脚本与 Chrome / Edge MV3 浏览器扩展，一套核心引擎通吃多个 AI 对话端。
 
 ![Preview](docs/preview.svg)
 
 ## Features / 核心特性
 
+- **Centered Draggable Spotlight Bar / 居中可拖拽 Spotlight 搜索栏**: Clean floating command-bar UX with recent query history (`v1.1.0`).
 - **Non-destructive CSS Highlights / 无损高亮**: Uses the browser-native CSS Custom Highlight API (`CSS.highlights`) — never injects `<mark>` elements into React DOM, keeping Markdown tables, code fences, and math intact.
 - **Expandable Match Context List / 可展开上下文命中列表**: Click the match counter (`2 / 15 ▾`) to view surrounding context snippets for every match and jump directly.
 - **Search Modes / 搜索模式**: Match Case (`Aa` / `Alt+C`), Whole Word (`\b` / `Alt+W`, CJK-safe), and Regular Expression (`.*` / `Alt+R`, with invalid-regex guard and zero-width loop protection).
@@ -25,25 +26,25 @@ Non-destructive `Ctrl+F` (`Cmd+F` on macOS) in-conversation keyword search for *
 **Via npm (recommended / 推荐):**
 
 ```bash
-dsh plugin --profile web add dsh-chat-find
+dsh plugin --profile web add dsh-omni-find
 # Desktop profile:
-dsh plugin --profile desktop add dsh-chat-find
+dsh plugin --profile desktop add dsh-omni-find
 ```
 
 **Via GitHub:**
 
 ```bash
-dsh plugin --profile web add github:yangdw2024/dsh-chat-find
+dsh plugin --profile web add github:yangdw2024/dsh-omni-find
 ```
 
-Or in DSH Web/Desktop GUI: **Plugins (插件) → Add plugin (添加插件)** and enter `dsh-chat-find`.
+Or in DSH Web/Desktop GUI: **Plugins (插件) → Add plugin (添加插件)** and enter `dsh-omni-find`.
 
 Once enabled, press **`Ctrl+F`** (`Cmd+F` on macOS) or click the magnifying glass icon in the top-right conversation header.
 
 ### 2. Userscript (Codex / Antigravity / ChatGPT / Claude / DeepSeek Web)
 
 1. Install Tampermonkey or Violentmonkey in Chrome / Edge.
-2. Create a new userscript and paste [`adapters/userscript/dsh-chat-find.user.js`](adapters/userscript/dsh-chat-find.user.js).
+2. Create a new userscript and paste [`adapters/userscript/dsh-omni-find.user.js`](adapters/userscript/dsh-omni-find.user.js).
 3. Refresh your target page and press `Ctrl+F` (`Cmd+F`).
 
 ### 3. Chrome / Edge Extension (Manifest V3)
@@ -57,7 +58,7 @@ Once enabled, press **`Ctrl+F`** (`Cmd+F` on macOS) or click the magnifying glas
 ## Development / 开发与构建
 
 ```bash
-npm test    # Run search-engine unit tests
+npm test       # Run search-engine unit tests
 npm run build  # Rebuild client.js, userscript, and MV3 extension from core/
 ```
 

@@ -1,7 +1,7 @@
 {
   "meta": {
-    "title": "Conversation find",
-    "description": "Press Ctrl+F (Cmd+F on macOS) to search keywords in the current conversation with non-destructive CSS highlights, match-case/whole-word/regex toggles, chat or full-page scope switching, an expandable match context list, live streaming updates, and right-edge minimap markers. Runs locally in the browser without modifying DOM structure or sending data externally.",
+    "title": "Omni Find (Ctrl+F)",
+    "description": "Press Ctrl+F (Cmd+F on macOS) to open a centered, draggable Spotlight search bar with non-destructive CSS highlights, recent queries, match-case/whole-word/regex toggles, chat or full-page scope switching, an expandable match context list, live streaming updates, and right-edge minimap markers. Runs locally in the browser without modifying DOM structure or sending data externally.",
     "detail": "docs/DETAIL.md"
   }
 }

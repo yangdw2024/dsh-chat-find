@@ -1,7 +1,7 @@
 {
-  "name": "dsh-chat-find",
-  "version": "1.1.0",
-  "description": "Non-destructive Ctrl+F conversation search plugin for DeepSeek Harness (with regex, whole-word, scope switch, expandable context list, live streaming sync, minimap markers, plus cross-platform userscript & browser extension).",
+  "name": "dsh-omni-find",
+  "version": "1.1.1",
+  "description": "Omni-platform, non-destructive Ctrl+F Spotlight search for DeepSeek Harness (draggable bar, recent queries, regex, whole-word, scope switch, expandable hit list, live streaming sync, minimap markers, plus userscript & Chrome/Edge MV3 extension).",
   "license": "MIT",
   "author": "yangdw2024",
   "type": "module",
@@ -40,11 +40,11 @@
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/yangdw2024/dsh-chat-find.git"
+    "url": "git+https://github.com/yangdw2024/dsh-omni-find.git"
   },
-  "homepage": "https://github.com/yangdw2024/dsh-chat-find#readme",
+  "homepage": "https://github.com/yangdw2024/dsh-omni-find#readme",
   "bugs": {
-    "url": "https://github.com/yangdw2024/dsh-chat-find/issues"
+    "url": "https://github.com/yangdw2024/dsh-omni-find/issues"
   },
   "engines": {
     "dsh": ">=0.2.0"
