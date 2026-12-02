@@ -32,26 +32,58 @@ export function createChatFindController(options = {}) {
   let currentScrollContainer = null;
   let lastSessionKey = '';
   let resizeTimer = null;
+  let inputDebounceTimer = null;
   let disposed = false;
+  let useHostShortcuts = Boolean(options.useHostShortcuts);
+
+  function flushPendingSearch() {
+    if (inputDebounceTimer !== null) {
+      clearTimeout(inputDebounceTimer);
+      inputDebounceTimer = null;
+    }
+  }
 
   const ui = createOverlayUI(
     {
       onQueryChange(nextQuery) {
         state.query = nextQuery;
-        runSearch({ scrollToActive: true, resetIndex: true });
+        flushPendingSearch();
+        if (!nextQuery) {
+          runSearch({ scrollToActive: false, resetIndex: true });
+          return;
+        }
+        const delayMs = state.regex ? 220 : 90;
+        inputDebounceTimer = setTimeout(() => {
+          inputDebounceTimer = null;
+          if (!disposed && state.open) {
+            runSearch({ scrollToActive: true, resetIndex: true });
+          }
+        }, delayMs);
       },
       onToggleOption(key) {
+        flushPendingSearch();
         state[key] = !state[key];
         runSearch({ scrollToActive: true, resetIndex: true });
       },
       onToggleScope() {
+        flushPendingSearch();
         state.scope = state.scope === 'chat' ? 'page' : 'chat';
         runSearch({ scrollToActive: true, resetIndex: true });
       },
       onNext() {
+        if (inputDebounceTimer !== null) {
+          flushPendingSearch();
+          runSearch({ scrollToActive: true, resetIndex: false });
+          return;
+        }
         next();
       },
       onPrev() {
+        if (inputDebounceTimer !== null) {
+          flushPendingSearch();
+          runSearch({ scrollToActive: true, resetIndex: false });
+          return;
+        }
         prev();
       },
       onJumpTo(index) {
@@ -132,9 +164,10 @@ export function createChatFindController(options = {}) {
       highlighter.scrollToMatch(state.matches[state.activeIndex], currentScrollContainer);
     }
 
-    // Keep live observer running while open with active query
+    // Keep live observer attached to the active scope root without recreating every cycle
     if (state.open && state.query) {
-      liveObserver.start(document.body);
+      const observeRoot = state.scope === 'chat' && scopeInfo.roots[0] ? scopeInfo.roots[0] : document.body;
+      liveObserver.start(observeRoot);
     }
   }
 
@@ -155,6 +188,7 @@ export function createChatFindController(options = {}) {
 
   function close() {
     if (disposed || !state.open) return;
+    flushPendingSearch();
     state.open = false;
     state.markers = [];
     ui.setExpanded(false);
@@ -209,16 +243,19 @@ export function createChatFindController(options = {}) {
 
   function handleKeyDown(e) {
     if (disposed) return;
-    const isPrimary = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey;
-    const isFindKey = isPrimary && (e.code === 'KeyF' || e.key.toLowerCase() === 'f');
+    if (e.isComposing || e.keyCode === 229) return;
+    if (!useHostShortcuts) {
+      const isPrimary = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey;
+      const isFindKey = isPrimary && (e.code === 'KeyF' || e.key.toLowerCase() === 'f');
 
-    if (isFindKey) {
-      if (isTargetInTerminal(e.target)) return;
-      if (!state.open && hasBlockingModal()) return;
-      e.preventDefault();
-      e.stopPropagation();
-      open();
-      return;
+      if (isFindKey) {
+        if (isTargetInTerminal(e.target)) return;
+        if (!state.open && hasBlockingModal()) return;
+        e.preventDefault();
+        e.stopPropagation();
+        open();
+        return;
+      }
     }
 
     if (state.open && e.key === 'Escape') {
@@ -263,6 +300,7 @@ export function createChatFindController(options = {}) {
 
   function dispose() {
     disposed = true;
+    flushPendingSearch();
     if (resizeTimer !== null) {
       clearTimeout(resizeTimer);
       resizeTimer = null;
@@ -284,6 +322,9 @@ export function createChatFindController(options = {}) {
     jumpTo,
     refresh: () => runSearch({ scrollToActive: false, resetIndex: false }),
     setLocale,
+    setUseHostShortcuts(value) {
+      useHostShortcuts = Boolean(value);
+    },
     dispose,
   };
 }

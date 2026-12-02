@@ -806,6 +806,8 @@ export function createOverlayUI(callbacks, initialLocale = 'zh') {
     gripEl.addEventListener('dblclick', () => recenterPanel());
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
+    window.addEventListener('blur', onPointerUp);
 
     // Observe host dark-theme changes
     if (typeof MutationObserver !== 'undefined' && document.body) {
@@ -813,11 +815,20 @@ export function createOverlayUI(callbacks, initialLocale = 'zh') {
       themeObserver.observe(document.body, { attributes: true, attributeFilter: ['data-ds-dark-theme', 'class'] });
     }
 
-    // Input & keyboard events
+    // Input & keyboard events (guard against IME composition)
+    let imeComposing = false;
+    inputEl.addEventListener('compositionstart', () => {
+      imeComposing = true;
+    });
+    inputEl.addEventListener('compositionend', () => {
+      imeComposing = false;
+      callbacks.onQueryChange(inputEl.value);
+    });
     inputEl.addEventListener('input', () => {
       callbacks.onQueryChange(inputEl.value);
     });
     inputEl.addEventListener('keydown', (e) => {
+      if (imeComposing || e.isComposing || e.keyCode === 229) return;
       if (e.key === 'Enter') {
         e.preventDefault();
         e.stopPropagation();
@@ -1055,8 +1066,11 @@ export function createOverlayUI(callbacks, initialLocale = 'zh') {
   }
 
   function dispose() {
+    dragging = false;
     window.removeEventListener('pointermove', onPointerMove);
     window.removeEventListener('pointerup', onPointerUp);
+    window.removeEventListener('pointercancel', onPointerUp);
+    window.removeEventListener('blur', onPointerUp);
     if (themeObserver) {
       themeObserver.disconnect();
       themeObserver = null;

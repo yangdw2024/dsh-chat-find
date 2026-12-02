@@ -55,35 +55,37 @@ ${coreBlock}
       inject: ['slots'],
       apply(ctx) {
         let activeController = null;
-        let currentLocale = 'zh';
+        let shortcutsActive = false;
+        let currentLocale = typeof navigator !== 'undefined' && navigator.language ? navigator.language : 'en';
+        const localeListeners = new Set();
 
-        const resolveLocale = () => {
-          try {
-            const loc = ctx.get && ctx.get('locale');
-            if (loc && typeof loc.getSnapshot === 'function') {
-              const snap = loc.getSnapshot();
-              if (snap && snap.active) return snap.active;
-            }
-          } catch {}
-          return typeof navigator !== 'undefined' ? navigator.language : 'en';
+        const updateLocale = (next) => {
+          if (!next || next === currentLocale) return;
+          currentLocale = next;
+          if (activeController) activeController.setLocale(currentLocale);
+          for (const listener of localeListeners) listener(currentLocale);
         };
 
-        currentLocale = resolveLocale();
-
-        ctx.effect(() => {
-          const loc = ctx.get && ctx.get('locale');
-          if (!loc || typeof loc.subscribe !== 'function') return;
-          return loc.subscribe(() => {
-            currentLocale = resolveLocale();
-            if (activeController) activeController.setLocale(currentLocale);
+        if (typeof ctx.inject === 'function') {
+          ctx.inject(['locale'], (locCtx) => {
+            const loc = locCtx.locale;
+            if (!loc || typeof loc.getSnapshot !== 'function') return;
+            const sync = () => {
+              const snap = loc.getSnapshot();
+              if (snap && snap.active) updateLocale(snap.active);
+            };
+            sync();
+            if (typeof loc.subscribe === 'function') {
+              return loc.subscribe(sync);
+            }
           });
-        }, 'dsh-omni-find: locale sync');
 
-        ctx.effect(() => {
-          const shortcuts = ctx.get && ctx.get('shortcuts');
-          if (!shortcuts || typeof shortcuts.register !== 'function') return;
-          try {
-            return shortcuts.register({
+          ctx.inject(['shortcuts'], (scCtx) => {
+            const shortcuts = scCtx.shortcuts;
+            if (!shortcuts || typeof shortcuts.register !== 'function') return;
+            shortcutsActive = true;
+            if (activeController) activeController.setUseHostShortcuts(true);
+            const disposeShortcut = shortcuts.register({
               id: 'dsh-omni-find.open',
               label: () => (currentLocale.startsWith('zh') ? '会话内查找' : 'Find in conversation'),
               aliases: ['find', 'search', 'chat find', '查找', '搜索'],
@@ -93,6 +95,7 @@ ${coreBlock}
                 'desktop:linux': { code: 'KeyF', modifiers: ['primary'] },
                 'web:macos': { code: 'KeyF', modifiers: ['primary', 'alt'] },
                 'web:windows': { code: 'KeyF', modifiers: ['primary', 'alt'] },
+                'web:linux': { code: 'KeyF', modifiers: ['primary', 'alt'] },
               },
               regions: ['page', 'editable'],
               modals: [],
@@ -106,14 +109,25 @@ ${coreBlock}
                 };
               },
             });
-          } catch {
-            return undefined;
-          }
-        }, 'dsh-omni-find: shortcut registration');
+            return () => {
+              shortcutsActive = false;
+              if (activeController) activeController.setUseHostShortcuts(false);
+              if (typeof disposeShortcut === 'function') disposeShortcut();
+            };
+          });
+        }
 
         function ChatFindHeaderButton() {
-          const isZh = currentLocale.startsWith('zh');
-          const label = isZh ? '会话内查找 (Ctrl+F)' : 'Find in conversation (Ctrl+F)';
+          const [loc, setLoc] = React.useState(currentLocale);
+          React.useEffect(() => {
+            setLoc(currentLocale);
+            localeListeners.add(setLoc);
+            return () => {
+              localeListeners.delete(setLoc);
+            };
+          }, []);
+          const isZh = loc.startsWith('zh');
+          const label = isZh ? '会话内查找' : 'Find in conversation';
           return h(
             'button',
             {
@@ -164,8 +178,9 @@ ${coreBlock}
             if (!el) return;
             const ctrl = createChatFindController({
               adapterHint: 'dsh',
-              locale: resolveLocale(),
+              locale: currentLocale,
               mountContainer: el,
+              useHostShortcuts: shortcutsActive,
             });
             activeController = ctrl;
             ctrl.mount(el);
@@ -215,7 +230,7 @@ function buildUserscript(coreBlock) {
 // @name         dsh-omni-find — Universal Ctrl+F for AI Chats
 // @name:zh-CN   dsh-omni-find — AI 对话通用 Ctrl+F 检索增强
 // @namespace    https://github.com/yangdw2024/dsh-omni-find
-// @version      1.1.1
+// @version      1.1.2
 // @description  Non-destructive Ctrl+F search with regex, whole word, smart chat scope, expandable context list, live streaming sync, and minimap markers for DeepSeek Harness, Codex, Antigravity, ChatGPT, Claude, and more.
 // @description:zh-CN 无损高亮的 AI 会话 Ctrl+F 查找增强：支持大小写/整词/正则、会话与全页作用域切换、上下文命中列表、流式输出自动同步与右侧进度刻度条。
 // @match        https://chatgpt.com/*

@@ -1,6 +1,6 @@
 {
   "name": "dsh-omni-find",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "Omni-platform, non-destructive Ctrl+F Spotlight search for DeepSeek Harness (draggable bar, recent queries, regex, whole-word, scope switch, expandable hit list, live streaming sync, minimap markers, plus userscript & Chrome/Edge MV3 extension).",
   "license": "MIT",
   "author": "yangdw2024",
@@ -47,7 +47,7 @@
     "url": "https://github.com/yangdw2024/dsh-omni-find/issues"
   },
   "engines": {
-    "dsh": ">=0.2.0"
+    "dsh": ">=0.2.2-rc.1 <0.4.0-0"
   },
   "publishConfig": {
     "access": "public"
@@ -58,7 +58,6 @@
     },
     "client": {
       "platform": "web",
-      "immediately": true,
       "inject": [
         "@deepseek-ai/dsh-client-ui-layout",
         "@deepseek-ai/dsh-client-ui-conversation",

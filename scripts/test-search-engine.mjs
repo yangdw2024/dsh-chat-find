@@ -3,6 +3,7 @@ import {
   compilePattern,
   findMatchesInText,
   buildContextSnippet,
+  isUnsafeRegexPattern,
 } from '../core/search-engine.js';
 
 // 1. Basic case-insensitive search
@@ -76,6 +77,18 @@ import {
   assert.ok(snippet.after.endsWith('…'));
   assert.equal(snippet.before.length, 11);
   assert.equal(snippet.after.length, 11);
+}
+
+// 9. ReDoS nested quantifier guard rejects catastrophic patterns immediately
+{
+  assert.equal(isUnsafeRegexPattern('(a+)+$'), true);
+  assert.equal(isUnsafeRegexPattern('([a-z]+)*'), true);
+  assert.equal(isUnsafeRegexPattern('(a|ab)+'), true);
+  assert.equal(isUnsafeRegexPattern('10\\.\\d{4,}/[^\\s]+'), false);
+
+  const res = compilePattern('(a+)+$', { regex: true });
+  assert.equal(res.regex, null);
+  assert.ok(res.error && res.error.includes('too complex'));
 }
 
 console.log('All search-engine unit tests passed!');

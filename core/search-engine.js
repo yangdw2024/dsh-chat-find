@@ -17,6 +17,69 @@ export function escapeRegExp(str) {
   return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+const MAX_REGEX_LENGTH = 256;
+const REGEX_TIME_BUDGET_MS = 40;
+
+/**
+ * Detect common catastrophic backtracking (ReDoS) regex structures before executing:
+ * - pattern length > 256 chars
+ * - nested quantifiers such as `(a+)+`, `(.*)*`, `([a-z]+){2,}`
+ * - quantified group containing alternation with adjacent/overlapping repeats `(a|ab)+`
+ */
+export function isUnsafeRegexPattern(source) {
+  if (typeof source !== 'string' || source.length > MAX_REGEX_LENGTH) return true;
+  // Walk parens to track whether a group contains an inner quantifier or alternation,
+  // and reject if that group itself is followed by a quantifier (+, *, ?, {m,n}).
+  const stack = [];
+  let escaped = false;
+  let inCharClass = false;
+  for (let i = 0; i < source.length; i++) {
+    const ch = source[i];
+    if (escaped) {
+      escaped = false;
+      continue;
+    }
+    if (ch === '\\') {
+      escaped = true;
+      continue;
+    }
+    if (inCharClass) {
+      if (ch === ']') inCharClass = false;
+      continue;
+    }
+    if (ch === '[') {
+      inCharClass = true;
+      continue;
+    }
+    if (ch === '(') {
+      stack.push({ hasQuantifier: false, hasAlternation: false });
+      continue;
+    }
+    if (ch === ')') {
+      const frame = stack.pop();
+      if (!frame) continue;
+      // Check if closing paren is immediately followed by a quantifier
+      const next = source[i + 1];
+      const quantified = next === '+' || next === '*' || next === '?' || next === '{';
+      if (quantified && (frame.hasQuantifier || frame.hasAlternation)) {
+        return true;
+      }
+      if (stack.length > 0 && (frame.hasQuantifier || quantified)) {
+        stack[stack.length - 1].hasQuantifier = true;
+      }
+      continue;
+    }
+    if (ch === '|' && stack.length > 0) {
+      stack[stack.length - 1].hasAlternation = true;
+      continue;
+    }
+    if ((ch === '+' || ch === '*' || ch === '{') && stack.length > 0) {
+      stack[stack.length - 1].hasQuantifier = true;
+    }
+  }
+  return false;
+}
+
 export function compilePattern(query, options = {}) {
   if (!query || typeof query !== 'string') {
     return { regex: null, error: null };
@@ -25,6 +88,10 @@ export function compilePattern(query, options = {}) {
   const wholeWord = Boolean(options.wholeWord);
   const isRegex = Boolean(options.regex);
   const flags = caseSensitive ? 'g' : 'gi';
+
+  if (isRegex && isUnsafeRegexPattern(query)) {
+    return { regex: null, error: 'Regex too complex (nested quantifiers or length > 256)' };
+  }
 
   let source = isRegex ? query : escapeRegExp(query);
   if (wholeWord && !isRegex) {
@@ -43,13 +110,20 @@ export function compilePattern(query, options = {}) {
   }
 }
 
-export function findMatchesInText(text, regex, maxRemaining = 2000) {
-  if (!text || !regex || maxRemaining <= 0) return { hits: [], truncated: false };
+export function findMatchesInText(text, regex, maxRemaining = 2000, deadlineMs = Infinity) {
+  if (!text || !regex || maxRemaining <= 0) return { hits: [], truncated: false, timedOut: false };
   regex.lastIndex = 0;
   const hits = [];
   let truncated = false;
+  let timedOut = false;
+  let steps = 0;
   let match;
   while ((match = regex.exec(text)) !== null) {
+    if ((++steps & 63) === 0 && Date.now() > deadlineMs) {
+      truncated = true;
+      timedOut = true;
+      break;
+    }
     const len = match[0].length;
     if (len === 0) {
       regex.lastIndex += 1;
@@ -66,7 +140,7 @@ export function findMatchesInText(text, regex, maxRemaining = 2000) {
       text: match[0],
     });
   }
-  return { hits, truncated };
+  return { hits, truncated, timedOut };
 }
 
 export function buildContextSnippet(fullText, start, end, radius = 28) {
@@ -191,15 +265,16 @@ export function searchDOM(roots, query, options = {}) {
 
   const matches = [];
   let truncated = false;
+  const deadlineMs = Date.now() + REGEX_TIME_BUDGET_MS;
 
   for (const entry of blockOrder) {
-    if (matches.length >= maxMatches) {
+    if (matches.length >= maxMatches || Date.now() > deadlineMs) {
       truncated = true;
       break;
     }
     const remaining = maxMatches - matches.length;
-    const { hits, truncated: blockTruncated } = findMatchesInText(entry.text, regex, remaining);
-    if (blockTruncated) truncated = true;
+    const { hits, truncated: blockTruncated, timedOut } = findMatchesInText(entry.text, regex, remaining, deadlineMs);
+    if (blockTruncated || timedOut) truncated = true;
 
     for (const hit of hits) {
       const startPos = resolveOffset(entry.segments, hit.start);

@@ -4,6 +4,7 @@ export function createLiveObserver(onChange, debounceMs = 250) {
   let observer = null;
   let timer = null;
   let running = false;
+  let observedRoot = null;
 
   function isOwnMutation(record) {
     const target = record.target;
@@ -29,11 +30,16 @@ export function createLiveObserver(onChange, debounceMs = 250) {
   }
 
   function start(targetEl) {
-    stop();
     if (typeof MutationObserver === 'undefined') return;
     const root = targetEl || document.body;
     if (!root) return;
+    // Avoid tearing down and recreating the observer when the target container has not changed.
+    if (running && observer && observedRoot === root) {
+      return;
+    }
+    stop();
     running = true;
+    observedRoot = root;
     observer = new MutationObserver((records) => {
       for (const rec of records) {
         if (!isOwnMutation(rec)) {
@@ -52,11 +58,13 @@ export function createLiveObserver(onChange, debounceMs = 250) {
       });
     } catch {
       running = false;
+      observedRoot = null;
     }
   }
 
   function stop() {
     running = false;
+    observedRoot = null;
     if (timer !== null) {
       clearTimeout(timer);
       timer = null;
@@ -71,5 +79,6 @@ export function createLiveObserver(onChange, debounceMs = 250) {
     start,
     stop,
     isRunning: () => running,
+    getRoot: () => observedRoot,
   };
 }

@@ -26,6 +26,69 @@ function escapeRegExp(str) {
   return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+const MAX_REGEX_LENGTH = 256;
+const REGEX_TIME_BUDGET_MS = 40;
+
+/**
+ * Detect common catastrophic backtracking (ReDoS) regex structures before executing:
+ * - pattern length > 256 chars
+ * - nested quantifiers such as `(a+)+`, `(.*)*`, `([a-z]+){2,}`
+ * - quantified group containing alternation with adjacent/overlapping repeats `(a|ab)+`
+ */
+function isUnsafeRegexPattern(source) {
+  if (typeof source !== 'string' || source.length > MAX_REGEX_LENGTH) return true;
+  // Walk parens to track whether a group contains an inner quantifier or alternation,
+  // and reject if that group itself is followed by a quantifier (+, *, ?, {m,n}).
+  const stack = [];
+  let escaped = false;
+  let inCharClass = false;
+  for (let i = 0; i < source.length; i++) {
+    const ch = source[i];
+    if (escaped) {
+      escaped = false;
+      continue;
+    }
+    if (ch === '\\') {
+      escaped = true;
+      continue;
+    }
+    if (inCharClass) {
+      if (ch === ']') inCharClass = false;
+      continue;
+    }
+    if (ch === '[') {
+      inCharClass = true;
+      continue;
+    }
+    if (ch === '(') {
+      stack.push({ hasQuantifier: false, hasAlternation: false });
+      continue;
+    }
+    if (ch === ')') {
+      const frame = stack.pop();
+      if (!frame) continue;
+      // Check if closing paren is immediately followed by a quantifier
+      const next = source[i + 1];
+      const quantified = next === '+' || next === '*' || next === '?' || next === '{';
+      if (quantified && (frame.hasQuantifier || frame.hasAlternation)) {
+        return true;
+      }
+      if (stack.length > 0 && (frame.hasQuantifier || quantified)) {
+        stack[stack.length - 1].hasQuantifier = true;
+      }
+      continue;
+    }
+    if (ch === '|' && stack.length > 0) {
+      stack[stack.length - 1].hasAlternation = true;
+      continue;
+    }
+    if ((ch === '+' || ch === '*' || ch === '{') && stack.length > 0) {
+      stack[stack.length - 1].hasQuantifier = true;
+    }
+  }
+  return false;
+}
+
 function compilePattern(query, options = {}) {
   if (!query || typeof query !== 'string') {
     return { regex: null, error: null };
@@ -34,6 +97,10 @@ function compilePattern(query, options = {}) {
   const wholeWord = Boolean(options.wholeWord);
   const isRegex = Boolean(options.regex);
   const flags = caseSensitive ? 'g' : 'gi';
+
+  if (isRegex && isUnsafeRegexPattern(query)) {
+    return { regex: null, error: 'Regex too complex (nested quantifiers or length > 256)' };
+  }
 
   let source = isRegex ? query : escapeRegExp(query);
   if (wholeWord && !isRegex) {
@@ -52,13 +119,20 @@ function compilePattern(query, options = {}) {
   }
 }
 
-function findMatchesInText(text, regex, maxRemaining = 2000) {
-  if (!text || !regex || maxRemaining <= 0) return { hits: [], truncated: false };
+function findMatchesInText(text, regex, maxRemaining = 2000, deadlineMs = Infinity) {
+  if (!text || !regex || maxRemaining <= 0) return { hits: [], truncated: false, timedOut: false };
   regex.lastIndex = 0;
   const hits = [];
   let truncated = false;
+  let timedOut = false;
+  let steps = 0;
   let match;
   while ((match = regex.exec(text)) !== null) {
+    if ((++steps & 63) === 0 && Date.now() > deadlineMs) {
+      truncated = true;
+      timedOut = true;
+      break;
+    }
     const len = match[0].length;
     if (len === 0) {
       regex.lastIndex += 1;
@@ -75,7 +149,7 @@ function findMatchesInText(text, regex, maxRemaining = 2000) {
       text: match[0],
     });
   }
-  return { hits, truncated };
+  return { hits, truncated, timedOut };
 }
 
 function buildContextSnippet(fullText, start, end, radius = 28) {
@@ -200,15 +274,16 @@ function searchDOM(roots, query, options = {}) {
 
   const matches = [];
   let truncated = false;
+  const deadlineMs = Date.now() + REGEX_TIME_BUDGET_MS;
 
   for (const entry of blockOrder) {
-    if (matches.length >= maxMatches) {
+    if (matches.length >= maxMatches || Date.now() > deadlineMs) {
       truncated = true;
       break;
     }
     const remaining = maxMatches - matches.length;
-    const { hits, truncated: blockTruncated } = findMatchesInText(entry.text, regex, remaining);
-    if (blockTruncated) truncated = true;
+    const { hits, truncated: blockTruncated, timedOut } = findMatchesInText(entry.text, regex, remaining, deadlineMs);
+    if (blockTruncated || timedOut) truncated = true;
 
     for (const hit of hits) {
       const startPos = resolveOffset(entry.segments, hit.start);
@@ -498,6 +573,7 @@ function createLiveObserver(onChange, debounceMs = 250) {
   let observer = null;
   let timer = null;
   let running = false;
+  let observedRoot = null;
 
   function isOwnMutation(record) {
     const target = record.target;
@@ -523,11 +599,16 @@ function createLiveObserver(onChange, debounceMs = 250) {
   }
 
   function start(targetEl) {
-    stop();
     if (typeof MutationObserver === 'undefined') return;
     const root = targetEl || document.body;
     if (!root) return;
+    // Avoid tearing down and recreating the observer when the target container has not changed.
+    if (running && observer && observedRoot === root) {
+      return;
+    }
+    stop();
     running = true;
+    observedRoot = root;
     observer = new MutationObserver((records) => {
       for (const rec of records) {
         if (!isOwnMutation(rec)) {
@@ -546,11 +627,13 @@ function createLiveObserver(onChange, debounceMs = 250) {
       });
     } catch {
       running = false;
+      observedRoot = null;
     }
   }
 
   function stop() {
     running = false;
+    observedRoot = null;
     if (timer !== null) {
       clearTimeout(timer);
       timer = null;
@@ -565,6 +648,7 @@ function createLiveObserver(onChange, debounceMs = 250) {
     start,
     stop,
     isRunning: () => running,
+    getRoot: () => observedRoot,
   };
 }
 
@@ -1440,6 +1524,8 @@ function createOverlayUI(callbacks, initialLocale = 'zh') {
     gripEl.addEventListener('dblclick', () => recenterPanel());
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
+    window.addEventListener('blur', onPointerUp);
 
     // Observe host dark-theme changes
     if (typeof MutationObserver !== 'undefined' && document.body) {
@@ -1447,11 +1533,20 @@ function createOverlayUI(callbacks, initialLocale = 'zh') {
       themeObserver.observe(document.body, { attributes: true, attributeFilter: ['data-ds-dark-theme', 'class'] });
     }
 
-    // Input & keyboard events
+    // Input & keyboard events (guard against IME composition)
+    let imeComposing = false;
+    inputEl.addEventListener('compositionstart', () => {
+      imeComposing = true;
+    });
+    inputEl.addEventListener('compositionend', () => {
+      imeComposing = false;
+      callbacks.onQueryChange(inputEl.value);
+    });
     inputEl.addEventListener('input', () => {
       callbacks.onQueryChange(inputEl.value);
     });
     inputEl.addEventListener('keydown', (e) => {
+      if (imeComposing || e.isComposing || e.keyCode === 229) return;
       if (e.key === 'Enter') {
         e.preventDefault();
         e.stopPropagation();
@@ -1689,8 +1784,11 @@ function createOverlayUI(callbacks, initialLocale = 'zh') {
   }
 
   function dispose() {
+    dragging = false;
     window.removeEventListener('pointermove', onPointerMove);
     window.removeEventListener('pointerup', onPointerUp);
+    window.removeEventListener('pointercancel', onPointerUp);
+    window.removeEventListener('blur', onPointerUp);
     if (themeObserver) {
       themeObserver.disconnect();
       themeObserver = null;
@@ -1748,26 +1846,58 @@ function createChatFindController(options = {}) {
   let currentScrollContainer = null;
   let lastSessionKey = '';
   let resizeTimer = null;
+  let inputDebounceTimer = null;
   let disposed = false;
+  let useHostShortcuts = Boolean(options.useHostShortcuts);
+
+  function flushPendingSearch() {
+    if (inputDebounceTimer !== null) {
+      clearTimeout(inputDebounceTimer);
+      inputDebounceTimer = null;
+    }
+  }
 
   const ui = createOverlayUI(
     {
       onQueryChange(nextQuery) {
         state.query = nextQuery;
-        runSearch({ scrollToActive: true, resetIndex: true });
+        flushPendingSearch();
+        if (!nextQuery) {
+          runSearch({ scrollToActive: false, resetIndex: true });
+          return;
+        }
+        const delayMs = state.regex ? 220 : 90;
+        inputDebounceTimer = setTimeout(() => {
+          inputDebounceTimer = null;
+          if (!disposed && state.open) {
+            runSearch({ scrollToActive: true, resetIndex: true });
+          }
+        }, delayMs);
       },
       onToggleOption(key) {
+        flushPendingSearch();
         state[key] = !state[key];
         runSearch({ scrollToActive: true, resetIndex: true });
       },
       onToggleScope() {
+        flushPendingSearch();
         state.scope = state.scope === 'chat' ? 'page' : 'chat';
         runSearch({ scrollToActive: true, resetIndex: true });
       },
       onNext() {
+        if (inputDebounceTimer !== null) {
+          flushPendingSearch();
+          runSearch({ scrollToActive: true, resetIndex: false });
+          return;
+        }
         next();
       },
       onPrev() {
+        if (inputDebounceTimer !== null) {
+          flushPendingSearch();
+          runSearch({ scrollToActive: true, resetIndex: false });
+          return;
+        }
         prev();
       },
       onJumpTo(index) {
@@ -1848,9 +1978,10 @@ function createChatFindController(options = {}) {
       highlighter.scrollToMatch(state.matches[state.activeIndex], currentScrollContainer);
     }
 
-    // Keep live observer running while open with active query
+    // Keep live observer attached to the active scope root without recreating every cycle
     if (state.open && state.query) {
-      liveObserver.start(document.body);
+      const observeRoot = state.scope === 'chat' && scopeInfo.roots[0] ? scopeInfo.roots[0] : document.body;
+      liveObserver.start(observeRoot);
     }
   }
 
@@ -1871,6 +2002,7 @@ function createChatFindController(options = {}) {
 
   function close() {
     if (disposed || !state.open) return;
+    flushPendingSearch();
     state.open = false;
     state.markers = [];
     ui.setExpanded(false);
@@ -1925,16 +2057,19 @@ function createChatFindController(options = {}) {
 
   function handleKeyDown(e) {
     if (disposed) return;
-    const isPrimary = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey;
-    const isFindKey = isPrimary && (e.code === 'KeyF' || e.key.toLowerCase() === 'f');
+    if (e.isComposing || e.keyCode === 229) return;
+    if (!useHostShortcuts) {
+      const isPrimary = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey;
+      const isFindKey = isPrimary && (e.code === 'KeyF' || e.key.toLowerCase() === 'f');
 
-    if (isFindKey) {
-      if (isTargetInTerminal(e.target)) return;
-      if (!state.open && hasBlockingModal()) return;
-      e.preventDefault();
-      e.stopPropagation();
-      open();
-      return;
+      if (isFindKey) {
+        if (isTargetInTerminal(e.target)) return;
+        if (!state.open && hasBlockingModal()) return;
+        e.preventDefault();
+        e.stopPropagation();
+        open();
+        return;
+      }
     }
 
     if (state.open && e.key === 'Escape') {
@@ -1979,6 +2114,7 @@ function createChatFindController(options = {}) {
 
   function dispose() {
     disposed = true;
+    flushPendingSearch();
     if (resizeTimer !== null) {
       clearTimeout(resizeTimer);
       resizeTimer = null;
@@ -2000,6 +2136,9 @@ function createChatFindController(options = {}) {
     jumpTo,
     refresh: () => runSearch({ scrollToActive: false, resetIndex: false }),
     setLocale,
+    setUseHostShortcuts(value) {
+      useHostShortcuts = Boolean(value);
+    },
     dispose,
   };
 }
@@ -2012,35 +2151,37 @@ function createChatFindController(options = {}) {
       inject: ['slots'],
       apply(ctx) {
         let activeController = null;
-        let currentLocale = 'zh';
+        let shortcutsActive = false;
+        let currentLocale = typeof navigator !== 'undefined' && navigator.language ? navigator.language : 'en';
+        const localeListeners = new Set();
 
-        const resolveLocale = () => {
-          try {
-            const loc = ctx.get && ctx.get('locale');
-            if (loc && typeof loc.getSnapshot === 'function') {
-              const snap = loc.getSnapshot();
-              if (snap && snap.active) return snap.active;
-            }
-          } catch {}
-          return typeof navigator !== 'undefined' ? navigator.language : 'en';
+        const updateLocale = (next) => {
+          if (!next || next === currentLocale) return;
+          currentLocale = next;
+          if (activeController) activeController.setLocale(currentLocale);
+          for (const listener of localeListeners) listener(currentLocale);
         };
 
-        currentLocale = resolveLocale();
-
-        ctx.effect(() => {
-          const loc = ctx.get && ctx.get('locale');
-          if (!loc || typeof loc.subscribe !== 'function') return;
-          return loc.subscribe(() => {
-            currentLocale = resolveLocale();
-            if (activeController) activeController.setLocale(currentLocale);
+        if (typeof ctx.inject === 'function') {
+          ctx.inject(['locale'], (locCtx) => {
+            const loc = locCtx.locale;
+            if (!loc || typeof loc.getSnapshot !== 'function') return;
+            const sync = () => {
+              const snap = loc.getSnapshot();
+              if (snap && snap.active) updateLocale(snap.active);
+            };
+            sync();
+            if (typeof loc.subscribe === 'function') {
+              return loc.subscribe(sync);
+            }
           });
-        }, 'dsh-omni-find: locale sync');
 
-        ctx.effect(() => {
-          const shortcuts = ctx.get && ctx.get('shortcuts');
-          if (!shortcuts || typeof shortcuts.register !== 'function') return;
-          try {
-            return shortcuts.register({
+          ctx.inject(['shortcuts'], (scCtx) => {
+            const shortcuts = scCtx.shortcuts;
+            if (!shortcuts || typeof shortcuts.register !== 'function') return;
+            shortcutsActive = true;
+            if (activeController) activeController.setUseHostShortcuts(true);
+            const disposeShortcut = shortcuts.register({
               id: 'dsh-omni-find.open',
               label: () => (currentLocale.startsWith('zh') ? '会话内查找' : 'Find in conversation'),
               aliases: ['find', 'search', 'chat find', '查找', '搜索'],
@@ -2050,6 +2191,7 @@ function createChatFindController(options = {}) {
                 'desktop:linux': { code: 'KeyF', modifiers: ['primary'] },
                 'web:macos': { code: 'KeyF', modifiers: ['primary', 'alt'] },
                 'web:windows': { code: 'KeyF', modifiers: ['primary', 'alt'] },
+                'web:linux': { code: 'KeyF', modifiers: ['primary', 'alt'] },
               },
               regions: ['page', 'editable'],
               modals: [],
@@ -2063,14 +2205,25 @@ function createChatFindController(options = {}) {
                 };
               },
             });
-          } catch {
-            return undefined;
-          }
-        }, 'dsh-omni-find: shortcut registration');
+            return () => {
+              shortcutsActive = false;
+              if (activeController) activeController.setUseHostShortcuts(false);
+              if (typeof disposeShortcut === 'function') disposeShortcut();
+            };
+          });
+        }
 
         function ChatFindHeaderButton() {
-          const isZh = currentLocale.startsWith('zh');
-          const label = isZh ? '会话内查找 (Ctrl+F)' : 'Find in conversation (Ctrl+F)';
+          const [loc, setLoc] = React.useState(currentLocale);
+          React.useEffect(() => {
+            setLoc(currentLocale);
+            localeListeners.add(setLoc);
+            return () => {
+              localeListeners.delete(setLoc);
+            };
+          }, []);
+          const isZh = loc.startsWith('zh');
+          const label = isZh ? '会话内查找' : 'Find in conversation';
           return h(
             'button',
             {
@@ -2121,8 +2274,9 @@ function createChatFindController(options = {}) {
             if (!el) return;
             const ctrl = createChatFindController({
               adapterHint: 'dsh',
-              locale: resolveLocale(),
+              locale: currentLocale,
               mountContainer: el,
+              useHostShortcuts: shortcutsActive,
             });
             activeController = ctrl;
             ctrl.mount(el);
