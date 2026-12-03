@@ -20,16 +20,28 @@ export function escapeRegExp(str) {
 const MAX_REGEX_LENGTH = 256;
 const REGEX_TIME_BUDGET_MS = 40;
 
+function parseBraceQuantifier(source, startIdx) {
+  if (source[startIdx] !== '{') return null;
+  const match = /^\{\s*(\d+)\s*(?:,\s*(\d*)\s*)?\}/.exec(source.slice(startIdx));
+  if (!match) return null;
+  const min = Number(match[1]);
+  const hasComma = match[2] !== undefined;
+  const max = !hasComma ? min : match[2] === '' ? Infinity : Number(match[2]);
+  return {
+    endIdx: startIdx + match[0].length - 1,
+    canRepeatMoreThanOnce: max > 1,
+  };
+}
+
 /**
  * Detect common catastrophic backtracking (ReDoS) regex structures before executing:
  * - pattern length > 256 chars
- * - nested quantifiers such as `(a+)+`, `(.*)*`, `([a-z]+){2,}`
- * - quantified group containing alternation with adjacent/overlapping repeats `(a|ab)+`
+ * - nested quantifiers such as `(a+)+`, `(.*)*`, `(a?a?)+`, `([a-z]+){2,}`
+ * - repeating quantified group containing alternation `((a|aa))+`, `(a|ab)+`
+ * Single-optional groups such as `(foo|bar)?`, `(v\d+)?`, `([a-z]+)?` are allowed.
  */
 export function isUnsafeRegexPattern(source) {
   if (typeof source !== 'string' || source.length > MAX_REGEX_LENGTH) return true;
-  // Walk parens to track whether a group contains an inner quantifier or alternation,
-  // and reject if that group itself is followed by a quantifier (+, *, ?, {m,n}).
   const stack = [];
   let escaped = false;
   let inCharClass = false;
@@ -53,19 +65,40 @@ export function isUnsafeRegexPattern(source) {
     }
     if (ch === '(') {
       stack.push({ hasQuantifier: false, hasAlternation: false });
+      if (source[i + 1] === '?') {
+        if (source[i + 2] === '<' && (source[i + 3] === '=' || source[i + 3] === '!')) {
+          i += 3;
+        } else if (source[i + 2] === '<') {
+          const closeAngle = source.indexOf('>', i + 3);
+          i = closeAngle > i + 2 ? closeAngle : i + 1;
+        } else {
+          i += 1;
+        }
+      }
       continue;
     }
     if (ch === ')') {
       const frame = stack.pop();
       if (!frame) continue;
-      // Check if closing paren is immediately followed by a quantifier
       const next = source[i + 1];
-      const quantified = next === '+' || next === '*' || next === '?' || next === '{';
-      if (quantified && (frame.hasQuantifier || frame.hasAlternation)) {
+      const braceQ = parseBraceQuantifier(source, i + 1);
+      const outerRepeats =
+        next === '+' || next === '*' || Boolean(braceQ && braceQ.canRepeatMoreThanOnce);
+      const outerHasQuantifier = outerRepeats || next === '?' || Boolean(braceQ);
+      if (outerRepeats && (frame.hasQuantifier || frame.hasAlternation)) {
         return true;
       }
-      if (stack.length > 0 && (frame.hasQuantifier || quantified)) {
-        stack[stack.length - 1].hasQuantifier = true;
+      if (stack.length > 0) {
+        const parent = stack[stack.length - 1];
+        parent.hasQuantifier = parent.hasQuantifier || frame.hasQuantifier || outerHasQuantifier;
+        parent.hasAlternation = parent.hasAlternation || frame.hasAlternation;
+      }
+      if (braceQ) {
+        i = braceQ.endIdx;
+        if (source[i + 1] === '?' || source[i + 1] === '+') i += 1;
+      } else if (next === '+' || next === '*' || next === '?') {
+        i += 1;
+        if (source[i + 1] === '?' || source[i + 1] === '+') i += 1;
       }
       continue;
     }
@@ -73,8 +106,20 @@ export function isUnsafeRegexPattern(source) {
       stack[stack.length - 1].hasAlternation = true;
       continue;
     }
-    if ((ch === '+' || ch === '*' || ch === '{') && stack.length > 0) {
+    if (ch === '{') {
+      const braceQ = parseBraceQuantifier(source, i);
+      if (braceQ) {
+        if (stack.length > 0) {
+          stack[stack.length - 1].hasQuantifier = true;
+        }
+        i = braceQ.endIdx;
+        if (source[i + 1] === '?' || source[i + 1] === '+') i += 1;
+        continue;
+      }
+    }
+    if ((ch === '+' || ch === '*' || ch === '?') && stack.length > 0) {
       stack[stack.length - 1].hasQuantifier = true;
+      if (source[i + 1] === '?' || source[i + 1] === '+') i += 1;
     }
   }
   return false;

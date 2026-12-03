@@ -83,8 +83,6 @@ ${coreBlock}
           ctx.inject(['shortcuts'], (scCtx) => {
             const shortcuts = scCtx.shortcuts;
             if (!shortcuts || typeof shortcuts.register !== 'function') return;
-            shortcutsActive = true;
-            if (activeController) activeController.setUseHostShortcuts(true);
             const disposeShortcut = shortcuts.register({
               id: 'dsh-omni-find.open',
               label: () => (currentLocale.startsWith('zh') ? '会话内查找' : 'Find in conversation'),
@@ -95,7 +93,6 @@ ${coreBlock}
                 'desktop:linux': { code: 'KeyF', modifiers: ['primary'] },
                 'web:macos': { code: 'KeyF', modifiers: ['primary', 'alt'] },
                 'web:windows': { code: 'KeyF', modifiers: ['primary', 'alt'] },
-                'web:linux': { code: 'KeyF', modifiers: ['primary', 'alt'] },
               },
               regions: ['page', 'editable'],
               modals: [],
@@ -109,6 +106,8 @@ ${coreBlock}
                 };
               },
             });
+            shortcutsActive = true;
+            if (activeController) activeController.setUseHostShortcuts(true);
             return () => {
               shortcutsActive = false;
               if (activeController) activeController.setUseHostShortcuts(false);

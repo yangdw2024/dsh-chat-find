@@ -73,7 +73,7 @@ export function createChatFindController(options = {}) {
       onNext() {
         if (inputDebounceTimer !== null) {
           flushPendingSearch();
-          runSearch({ scrollToActive: true, resetIndex: false });
+          runSearch({ scrollToActive: true, resetIndex: true });
           return;
         }
         next();
@@ -81,7 +81,7 @@ export function createChatFindController(options = {}) {
       onPrev() {
         if (inputDebounceTimer !== null) {
           flushPendingSearch();
-          runSearch({ scrollToActive: true, resetIndex: false });
+          runSearch({ scrollToActive: true, resetIndex: true });
           return;
         }
         prev();

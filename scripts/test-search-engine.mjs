@@ -79,16 +79,43 @@ import {
   assert.equal(snippet.after.length, 11);
 }
 
-// 9. ReDoS nested quantifier guard rejects catastrophic patterns immediately
+// 9. ReDoS nested quantifier guard rejects catastrophic patterns immediately while allowing safe optional groups
 {
   assert.equal(isUnsafeRegexPattern('(a+)+$'), true);
   assert.equal(isUnsafeRegexPattern('([a-z]+)*'), true);
   assert.equal(isUnsafeRegexPattern('(a|ab)+'), true);
+  assert.equal(isUnsafeRegexPattern('((a|aa))+$'), true);
+  assert.equal(isUnsafeRegexPattern('(a?a?)+$'), true);
+  assert.equal(isUnsafeRegexPattern('(a?)+$'), true);
+  assert.equal(isUnsafeRegexPattern('([a-z]+){2,}'), true);
+
+  // Legitimate single-optional groups must NOT be rejected
+  assert.equal(isUnsafeRegexPattern('(foo|bar)?'), false);
+  assert.equal(isUnsafeRegexPattern('(v\\d+)?'), false);
+  assert.equal(isUnsafeRegexPattern('([a-z]+)?'), false);
+  assert.equal(isUnsafeRegexPattern('(a|ab){0,1}'), false);
   assert.equal(isUnsafeRegexPattern('10\\.\\d{4,}/[^\\s]+'), false);
 
   const res = compilePattern('(a+)+$', { regex: true });
   assert.equal(res.regex, null);
   assert.ok(res.error && res.error.includes('too complex'));
+
+  const okOptional = compilePattern('(foo|bar)?-\\d+', { regex: true });
+  assert.equal(okOptional.error, null);
+  assert.ok(okOptional.regex instanceof RegExp);
+}
+
+// 10. Built DSH client bundle contract checks (no web:linux shortcut; safe shortcutsActive ordering)
+{
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const clientJs = fs.readFileSync(path.resolve('client.js'), 'utf8');
+  assert.equal(clientJs.includes("'web:linux'"), false);
+  assert.equal(clientJs.includes('"web:linux"'), false);
+
+  const regIdx = clientJs.indexOf('shortcuts.register(');
+  const activeIdx = clientJs.indexOf('shortcutsActive = true');
+  assert.ok(regIdx > 0 && activeIdx > regIdx, 'shortcutsActive = true must run AFTER shortcuts.register succeeds');
 }
 
 console.log('All search-engine unit tests passed!');
